@@ -10,7 +10,11 @@ class FakeRepository : AutoCloseable {
     class Response(val status: Int, val body: String = "", val headers: Map<String, String> = emptyMap())
 
     val routes = mutableMapOf<String, Response>()
+    /** Answers for a path that come before its route, each used once. */
+    val queued = mutableMapOf<String, ArrayDeque<Response>>()
     val requests = mutableListOf<String>()
+    /** The `Private-Token` of each request, a custom header with a credential as GitLab has it. */
+    val tokens = mutableListOf<String?>()
     val authorizations = mutableListOf<String?>()
     /** The body of each request, empty for none. */
     val bodies = mutableListOf<String>()
@@ -20,10 +24,11 @@ class FakeRepository : AutoCloseable {
         createContext("/") { exchange ->
             synchronized(requests) {
                 requests += "${exchange.requestMethod} ${exchange.requestURI.path}"
+                tokens += exchange.requestHeaders.getFirst("Private-Token")
                 authorizations += exchange.requestHeaders.getFirst("Authorization")
                 bodies += exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)
             }
-            val route = routes[exchange.requestURI.path] ?: Response(404)
+            val route = synchronized(requests) { queued[exchange.requestURI.path]?.removeFirstOrNull() } ?: routes[exchange.requestURI.path] ?: Response(404)
             val etag = route.headers["ETag"]
             val response = if (etag != null && exchange.requestHeaders.getFirst("If-None-Match") == etag) Response(304, headers = route.headers) else route
             synchronized(requests) { statuses += response.status }

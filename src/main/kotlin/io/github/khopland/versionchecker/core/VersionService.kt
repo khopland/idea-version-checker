@@ -127,7 +127,7 @@ class VersionService(private val scope: CoroutineScope) {
 
         /** [checked] is the version a lockfile installs, when it is not [current]. */
         suspend fun outcome(current: String, releases: Releases, minimumAgeCutoff: Long?, checked: String = current): Outcome.Updates {
-            val targets = Targets.pick(current, releases.versions) { oldEnough(releases, minimumAgeCutoff, it) }
+            val targets = Targets.pick(current, releases.offered(current)) { oldEnough(releases, minimumAgeCutoff, it) }
             val needs = if (releases.needs.isEmpty()) emptyMap() else
                 (UpdateKind.entries.mapNotNull { targets[it] } + checked).mapNotNull { version -> releases.needs[version]?.let { version to it } }.toMap()
             return Outcome.Updates(targets, releases.deprecated[current], releases.moved, needs)

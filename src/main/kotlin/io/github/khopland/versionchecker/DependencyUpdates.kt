@@ -1,6 +1,7 @@
 package io.github.khopland.versionchecker
 
 import com.intellij.icons.AllIcons
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionPlaces
@@ -50,6 +51,7 @@ import io.github.khopland.versionchecker.core.Change
 import io.github.khopland.versionchecker.core.DependencyReport
 import io.github.khopland.versionchecker.core.DependencyReport.Row
 import io.github.khopland.versionchecker.core.Edits
+import io.github.khopland.versionchecker.core.ReleaseNotes
 import io.github.khopland.versionchecker.core.UpdateKind
 import io.github.khopland.versionchecker.core.Versions
 import io.github.khopland.versionchecker.core.VersionsChangedListener
@@ -124,6 +126,7 @@ class DependencyUpdatesPanel(private val project: Project, parent: Disposable) :
 
         val menu = DefaultActionGroup(UpdateKind.entries.map { UpdateRowsAction(it) } + SafeRowsAction()).apply {
             addSeparator()
+            add(ReleaseNotesAction())
             add(ActionManager.getInstance().getAction(IdeActions.ACTION_EDIT_SOURCE))
         }
         PopupHandler.installPopupMenu(table, menu, ActionPlaces.TOOLWINDOW_POPUP)
@@ -206,6 +209,7 @@ class DependencyUpdatesPanel(private val project: Project, parent: Disposable) :
         val empty = table.emptyText
         when {
             state.running && state.rows.isEmpty() -> empty.text = "Checking versions…"
+            state.done && !TrustedProjects.isProjectTrusted(project) -> empty.text = "Trust this project to check its versions"
             state.done && state.checked == 0 -> empty.text = "No versions found in build files"
             state.done -> {
                 empty.text = "All dependencies are up to date"
@@ -291,6 +295,21 @@ class DependencyUpdatesPanel(private val project: Project, parent: Disposable) :
         }
 
         override fun actionPerformed(e: AnActionEvent) = updateSafe()
+    }
+
+    /** For one selected row, like **Open release notes** on the editor warning. */
+    private inner class ReleaseNotesAction : DumbAwareAction("Open Release Notes", "Open the changes in the newest version", null) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        private fun row() = table.selectedObjects.singleOrNull()?.takeIf { it.declaration.lookup.hasReleaseNotes && it.updates?.targets?.major != null }
+
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = row() != null
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            val row = row() ?: return
+            ReleaseNotes.open(project, row.declaration.name, row.declaration.lookup, row.updates!!.targets.major!!)
+        }
     }
 
     private inner class RefreshAction : DumbAwareAction("Check Again", "Read repository metadata again and check every build file", AllIcons.Actions.Refresh) {

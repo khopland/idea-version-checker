@@ -1,6 +1,7 @@
 package io.github.khopland.versionchecker.core
 
 import com.intellij.codeInsight.intention.IntentionAction
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
@@ -24,7 +25,21 @@ class Releases(
     val moved: Moved? = null,
     /** What each version needs beside it, for the versions that need something. */
     val needs: Map<String, Needs> = emptyMap(),
+    /** The version the publisher recommends, such as npm's `latest` tag. */
+    val latest: String? = null,
 ) {
+    /** The [versions] without the deprecated ones, such as a release published by mistake. All of them when the whole package is deprecated. */
+    val maintained: List<String> by lazy { if (deprecated.isEmpty()) versions else versions.filter { it !in deprecated }.ifEmpty { versions } }
+
+    /**
+     * The versions an update of [current] may offer: [maintained], and none above [latest], where publishers keep versions
+     * that are not for everyone yet. A project that is already above it has chosen to be, so it gets all of them.
+     */
+    fun offered(current: String): List<String> {
+        val newest = latest?.takeIf { Versions.isStable(it) && Versions.compare(it, current) >= 0 } ?: return maintained
+        return maintained.filter { Versions.compare(it, newest) <= 0 }
+    }
+
     suspend fun publishedAt(version: String): Long? = publishedAt?.invoke(version)
 }
 
@@ -134,7 +149,12 @@ interface DeclarationProvider {
     companion object {
         val EP = ExtensionPointName<DeclarationProvider>("io.github.khopland.version-checker.declarationProvider")
 
-        fun forFile(file: PsiFile): DeclarationProvider? = EP.extensionList.firstOrNull { it.accepts(file) }
+        /**
+         * Null in a project the user has not trusted. Its files name the servers to ask and can put environment variables and
+         * the user's credentials in the request, as `registry=https://example.com/${TOKEN}` in `.npmrc` does.
+         */
+        fun forFile(file: PsiFile): DeclarationProvider? =
+            if (TrustedProjects.isProjectTrusted(file.project)) EP.extensionList.firstOrNull { it.accepts(file) } else null
     }
 }
 

@@ -46,6 +46,34 @@ class MavenProviderTest : BasePlatformTestCase() {
         assertEquals("org.apache.maven.plugins:maven-surefire-plugin", (declarations[3].lookup as MavenLookup).let { "${it.groupId}:${it.artifactId}" })
     }
 
+    fun testPluginsHaveDependenciesAndAnnotationProcessors() {
+        val file = myFixture.configureByText("pom.xml", """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>demo</groupId><artifactId>app</artifactId><version>1.0</version>
+              <properties><mapstruct.version>1.5.0.Final</mapstruct.version></properties>
+              <dependencies>
+                <dependency><groupId>org.mapstruct</groupId><artifactId>mapstruct</artifactId><version>${'$'}{mapstruct.version}</version></dependency>
+              </dependencies>
+              <build><plugins>
+                <plugin><artifactId>maven-checkstyle-plugin</artifactId><version>3.3.0</version><dependencies>
+                  <dependency><groupId>com.puppycrawl.tools</groupId><artifactId>checkstyle</artifactId><version>10.0</version></dependency>
+                </dependencies></plugin>
+                <plugin><artifactId>maven-compiler-plugin</artifactId><configuration><annotationProcessorPaths>
+                  <path><groupId>org.mapstruct</groupId><artifactId>mapstruct-processor</artifactId><version>${'$'}{mapstruct.version}</version></path>
+                </annotationProcessorPaths></configuration></plugin>
+              </plugins></build>
+              <reporting><plugins>
+                <plugin><artifactId>maven-javadoc-plugin</artifactId><version>3.5.0</version></plugin>
+              </plugins></reporting>
+            </project>
+        """.trimIndent())
+        val declarations = MavenProvider().collect(file)
+        assertEquals(listOf("org.mapstruct:mapstruct 1.5.0.Final", "org.apache.maven.plugins:maven-checkstyle-plugin 3.3.0", "com.puppycrawl.tools:checkstyle 10.0",
+            "org.mapstruct:mapstruct-processor 1.5.0.Final", "org.apache.maven.plugins:maven-javadoc-plugin 3.5.0"), declarations.map { "${it.name} ${it.current}" })
+        assertEquals("The processor takes part in the agreement on the property", declarations[0].edit!!.key, declarations[3].edit!!.key)
+    }
+
     fun testEditsApplyInOneCommandAndSkipStaleText() {
         val file = myFixture.configureByText("pom.xml", pom)
         val declarations = MavenProvider().collect(file)

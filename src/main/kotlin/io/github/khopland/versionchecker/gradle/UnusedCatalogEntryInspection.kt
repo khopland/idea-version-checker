@@ -47,7 +47,7 @@ internal object CatalogEntries {
 
     private val table = Regex("""^\s*\[([\w.\-]+)]\s*(?:#.*)?$""")
     private val key = Regex("""^\s*([\w.\-]+)\s*=""")
-    private val reference = Regex("""\bref\s*=\s*"([^"]+)"""")
+    private val reference = Regex("""\bref\s*=\s*["']([^"']+)["']""")
     private val quoted = Regex("""["']([\w.\-]+)["']""")
     private val accessor = Regex("""\blibs\.([\w.]+)""")
 

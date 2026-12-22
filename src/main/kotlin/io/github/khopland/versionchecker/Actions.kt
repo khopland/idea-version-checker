@@ -1,9 +1,12 @@
 package io.github.khopland.versionchecker
 
+import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.ide.trustedProjects.TrustedProjectsListener
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.project.DumbAwareAction
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiManager
 import io.github.khopland.versionchecker.core.DeclarationProvider
@@ -16,7 +19,7 @@ abstract class UpdateAction(private val mode: UpdateKind, private val allFiles: 
 
     override fun update(e: AnActionEvent) {
         val project = e.project
-        e.presentation.isEnabledAndVisible = project != null && (allFiles || selected(e).isNotEmpty())
+        e.presentation.isEnabledAndVisible = project != null && if (allFiles) TrustedProjects.isProjectTrusted(project) else selected(e).isNotEmpty()
     }
 
     override fun actionPerformed(e: AnActionEvent) {
@@ -39,6 +42,12 @@ class UpdateFileMajorAction : UpdateAction(UpdateKind.MAJOR, false)
 class UpdateAllPatchAction : UpdateAction(UpdateKind.PATCH, true)
 class UpdateAllMinorAction : UpdateAction(UpdateKind.MINOR, true)
 class UpdateAllMajorAction : UpdateAction(UpdateKind.MAJOR, true)
+
+/** Checks a project once the user trusts it. Before, nothing in it is checked: see [DeclarationProvider.forFile]. */
+class TrustListener : TrustedProjectsListener {
+    override fun onProjectTrusted(project: Project) = checkAgain(project)
+    override fun onProjectUntrusted(project: Project) = checkAgain(project)
+}
 
 /** Read repository metadata again and highlight open build files again. */
 class CheckNowAction : DumbAwareAction() {

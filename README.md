@@ -29,6 +29,7 @@ The list checks again after an update, after **Check Now** and when you edit a l
 
 Each mode picks the newest version in its branch. **Patch** finds the newest `1.2.x` even when `2.0` exists. **Minor** stays on the same major version.
 A bulk update is one edit, across all files. **Edit → Undo** reverts all of it.
+**Update All Files** and the tool window leave out build files in test sources and test resources, which are data for a test. The editor still checks them.
 The plugin only edits declarations. It does not change lockfiles, `node_modules` or downloaded artifacts.
 Reload Maven or Gradle afterwards, then build and test: a newer version is not a compatibility guarantee.
 
@@ -52,6 +53,7 @@ A peer moves within its declared range: with `"react": "^18.2.0"`, a package tha
 A conflict the project already has is not reported again. Packages deeper in the tree and other workspace packages are not compared.
 
 Only stable versions are suggested, without alpha, beta, milestone, RC, preview or snapshot versions.
+An npm version above the package's `latest` tag is not suggested, unless you already use one above it. A deprecated npm version is not suggested either, unless every version is deprecated.
 If you use a prerelease, its final release counts as newer: `4.0.0-rc-5` is offered `4.0.0`.
 
 A version is read as numbers, an optional prerelease marker and an optional variant. The variant is kept:
@@ -71,17 +73,17 @@ Versions that do not start with a number, like `r09`, are not suggested.
 
 | Build system | Declarations |
 | --- | --- |
-| Maven | `pom.xml`: dependencies, dependency management and BOMs, build plugins, plugin management, extensions, profiles and an external parent. Literal versions and `${property}` versions. The fix changes the property where it is set, also in a parent POM in the project. |
-| npm | `package.json`: `dependencies`, `devDependencies` and `optionalDependencies`, `overrides` (npm), `resolutions` (Yarn), `pnpm.overrides`, and Bun's `catalog` and `catalogs`. `packageManager`, such as `pnpm@9.12.0`, is checked too; with a `+sha512` hash it only warns, because the hash must change as well. `pnpm-workspace.yaml`: `catalog`, `catalogs` and `overrides`. Exact, `^` and `~` versions keep their operator. Works for npm, pnpm, Yarn and Bun projects. Registry deprecations show in the message. |
-| Gradle | Build scripts: `"group:artifact:version"` strings, `id("x") version "v"` and `kotlin("jvm") version "v"`. The version can be a variable, as in `"group:artifact:$x"`, `${property("x")}` or `version kotlinVersion`, set in the script (`val`, `def`, `ext`, `extra`), as an extra property of the root project or in `gradle.properties`. The fix changes it where it is set. `libs.versions.toml`: `[libraries]` and `[plugins]`, with literal versions or `version.ref`. |
+| Maven | `pom.xml`: dependencies, dependency management and BOMs, build plugins with their own dependencies and annotation processors, plugin management, report plugins, extensions, profiles and an external parent. Literal versions and `${property}` versions. The fix changes the property where it is set, also in a parent POM in the project. |
+| npm | `package.json`: `dependencies`, `devDependencies` and `optionalDependencies`, `overrides` (npm), `resolutions` (Yarn), `pnpm.overrides`, and Bun's `catalog` and `catalogs`. `packageManager`, such as `pnpm@9.12.0`, is checked too; with a `+sha512` hash it only warns, because the hash must change as well. `pnpm-workspace.yaml`: `catalog`, `catalogs` and `overrides`. Exact, `^` and `~` versions keep their operator, also in an alias such as `npm:react@^17.0.2`. Works for npm, pnpm, Yarn and Bun projects. Registry deprecations show in the message. |
+| Gradle | Build scripts: `"group:artifact:version"` strings, also with a classifier or `@aar`, `group: "g", name: "a", version: "v"`, `id("x") version "v"` and `kotlin("jvm") version "v"`. The version can be a variable, as in `"group:artifact:$x"`, `"group:artifact:$rootProject.x"`, `${property("x")}` or `version kotlinVersion`, set in the script (`val`, `def`, `ext`, `extra`), as an extra property of the root project or in `gradle.properties`. The fix changes it where it is set. `libs.versions.toml`: `[libraries]` and `[plugins]`, with literal versions or `version.ref`. |
 | Wrappers | `distributionUrl` in `.mvn/wrapper/maven-wrapper.properties` and `gradle/wrapper/gradle-wrapper.properties`. |
 | Toolchains | `.nvmrc` and `.node-version` with a full Node.js version. Major updates are LTS releases only. `.sdkmanrc` lines such as `java=21.0.2-tem`, from the SDKMAN! list for your platform; Java keeps its vendor suffix. `.tool-versions` (asdf, mise): `nodejs`, `maven` and `gradle`. |
-| GitHub Actions | `uses: owner/repo@v4` in `.github/workflows` and `action.yml`. A tag keeps its shape: `v4` is offered `v5`, `v4.1.2` is offered `v4.2.0`. Tags come from github.com without an API token. Commit hashes, branches, Docker and local actions are not checked. |
+| GitHub Actions | `uses: owner/repo@v4` in `.github/workflows` and `action.yml`. A tag keeps its shape: `v4` is offered `v5`, `v4.1.2` is offered `v4.2.0`. An action pinned to a commit is checked at the version in the comment after it, `owner/repo@<commit> # v4.1.2`, and an update writes the new commit and version together. Tags come from github.com without an API token. Commits without a version, branches, Docker and local actions are not checked. |
 | Docker | `FROM image:tag` in a `Dockerfile`, `Dockerfile.*`, `*.dockerfile` or `Containerfile`, and `image: image:tag` in Compose files (`compose.yaml`, `docker-compose.yml` and variants such as `compose.prod.yaml`). A tag keeps its shape and its variant: `node:20-alpine` is offered `22-alpine`, never `22.11.0-alpine` or `22-slim`. Tags come from Docker Hub, ghcr.io, quay.io and other registries that list public images without a login. An image with a `@sha256:` digest is checked but not changed. Images without a version tag, `latest`, tags with a variable such as `${NODE_VERSION}`, build stages and private images are not checked. |
 
 A version that several declarations share, like a Maven property or a catalog `version.ref`, changes only when they all want the same version.
 
-Not checked: version ranges and tags, computed versions, transitive and peer dependencies, lockfiles, and Gradle versions from maps, functions, `buildSrc` constants or convention plugins.
+Not checked: version ranges and tags, computed versions, transitive and peer dependencies, lockfiles, and Gradle versions from maps such as `versions.junit`, functions, `buildSrc` constants or convention plugins.
 
 ## Moved dependencies
 
@@ -189,7 +191,7 @@ Build scripts, `buildSrc` and included builds that import the catalog are search
 
 **Settings → Tools → Version Checker**:
 
-- **Minimum release age (hours)**: hide Maven, Gradle, wrapper and npm versions published less recently than this, for example `24` to match a Nexus quarantine, or to wait until a hijacked release has been found and removed. The fix for a vulnerability follows it too. It does not apply to Docker images: a registry does not say when a tag was published.
+- **Minimum release age (hours)**: hide Maven, Gradle, wrapper, Node.js and npm versions published less recently than this, for example `24` to match a Nexus quarantine, or to wait until a hijacked release has been found and removed. The fix for a vulnerability follows it too. It does not apply to Docker images, GitHub Actions and SDKMAN! versions: their lists do not say when a version was published.
 - **Check for known vulnerabilities**: off by default. See [Vulnerabilities](#vulnerabilities).
 - **Show a summary when a project opens**: on by default. Checks every build file in the background after the project opens and says how many versions are outdated or vulnerable. The same list is not announced twice.
 - **Nexus IQ**, per project: the server, credentials and optional application for [Nexus IQ](docs/vulnerabilities.md#nexus-iq).
@@ -199,6 +201,9 @@ To turn a check off, or change its severity, use **Settings → Editor → Inspe
 ## Repositories and credentials
 
 The plugin reads repository metadata over HTTP, using the IDE proxy settings. It does not start Maven, Node or Gradle.
+
+Nothing is checked in a project you have not trusted, one open in the IDE's safe mode. A build file names the servers to ask and can put environment variables in the request, so opening somebody else's project must not send anything.
+Credentials go only to the server they are for: a redirect to another host gets none.
 
 | Build system | Repositories | Credentials |
 | --- | --- | --- |

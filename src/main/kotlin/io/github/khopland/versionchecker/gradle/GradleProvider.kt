@@ -98,15 +98,21 @@ class GradleProvider internal constructor(private val newEnvironment: () -> Grad
 }
 
 /**
- * Versions in build scripts: `"group:artifact:version"` strings and `id("x") version "v"`. The version may be a variable,
+ * Versions in build scripts: `"group:artifact:version"` strings, `group: "g", name: "a", version: "v"` and
+ * `id("x") version "v"`. The version may be a variable,
  * as in `"group:artifact:$x"`, `${property("x")}` or `version kotlinVersion`, set in the script, as an extra
  * property of the root project or in `gradle.properties`. The fix then changes it where it is set.
  */
 internal object GradleScripts {
     private const val Q = """["']"""
-    private const val REFERENCE = """\$(\w+)|\$\{\s*([\w.]+)\s*}|\$\{\s*(?:(?:project|rootProject)\.)?(?:property|findProperty|(?:extra|ext)\s*\[)\s*\(?\s*["'](\w+)["']\s*[)\]]\s*}"""
-    private val coordinate = Regex("""$Q([\w.\-]+):([\w.\-]+):([^"':@$\s]+)$Q""")
-    private val coordinateReference = Regex("""$Q([\w.\-]+):([\w.\-]+):($REFERENCE)$Q""")
+    private const val REFERENCE = """\$((?:(?:project|rootProject)\.(?:ext\.|extra\.)?)?\w+)|\$\{\s*([\w.]+)\s*}|\$\{\s*(?:(?:project|rootProject)\.)?(?:property|findProperty|(?:extra|ext)\s*\[)\s*\(?\s*["'](\w+)["']\s*[)\]]\s*}"""
+    /** A classifier or an extension after the version, as in `group:artifact:1.0:sources` and `group:artifact:1.0@aar`. */
+    private const val SUFFIX = """(?:[:@][^"'\s]*)?"""
+    private val coordinate = Regex("""$Q([\w.\-]+):([\w.\-]+):([^"':@$\s]+)$SUFFIX$Q""")
+    private val coordinateReference = Regex("""$Q([\w.\-]+):([\w.\-]+):($REFERENCE)$SUFFIX$Q""")
+    /** `group: 'g', name: 'a', version: '1.0'` in Groovy, and the same with `=` in Kotlin. */
+    private val coordinateMap = Regex("""\bgroup\s*[:=]\s*$Q([\w.\-]+)$Q\s*,\s*name\s*[:=]\s*$Q([\w.\-]+)$Q\s*,\s*version\s*[:=]\s*""" +
+        """(?:$Q([^"'$\s]+)$Q|$Q($REFERENCE)$Q|([A-Za-z_]\w*)\b(?![.(]))""")
     private const val PLUGIN_VERSION = """\s*version\s*\(?\s*(?:$Q([^"'$\s]+)$Q|$Q($REFERENCE)$Q|([A-Za-z_]\w*)\b(?![.(]))"""
     private val pluginId = Regex("""\bid\s*\(?\s*$Q([\w.\-]+)$Q\s*\)?$PLUGIN_VERSION""")
     private val kotlinPlugin = Regex("""\bkotlin\s*\(\s*$Q([\w.\-]+)$Q\s*\)$PLUGIN_VERSION""")
@@ -120,8 +126,8 @@ internal object GradleScripts {
         val own by lazy { GradleVariables.definitions(script, file) }
         fun range(match: MatchResult, group: Int) = match.groups[group]!!.range.let { TextRange(it.first, it.last + 1) }
         fun variable(match: MatchResult, first: Int): GradleVariable? {
-            val name = match.groups[first]?.value ?: match.groups[first + 2]?.value
-                ?: match.groups[first + 1]?.value?.let { qualified.matchEntire(it)?.groupValues?.get(1) } ?: return null
+            val name = match.groups[first + 2]?.value
+                ?: (match.groups[first] ?: match.groups[first + 1])?.value?.let { qualified.matchEntire(it)?.groupValues?.get(1) } ?: return null
             return own[name] ?: context.variable(name)
         }
         /** A literal version in [literal], or a variable reference whose groups start at [reference]. */
@@ -149,6 +155,10 @@ internal object GradleScripts {
             val (group, artifact) = match.destructured
             add("$group:$artifact", match, null, 3, { GradleProvider.library(group, artifact, libraries(match.range.first)) })
         }
+        coordinateMap.findAll(code).forEach { match ->
+            val (group, artifact) = match.destructured
+            add("$group:$artifact", match, 3, 4, { GradleProvider.library(group, artifact, libraries(match.range.first)) }, bare = 8)
+        }
         pluginId.findAll(code).forEach { match ->
             val id = match.groupValues[1]
             add("plugin $id", match, 2, 3, { GradleProvider.plugin(id, context.plugins) }, bare = 7, ecosystem = null)
@@ -165,8 +175,8 @@ internal object GradleScripts {
 internal object GradleCatalog {
     private val table = Regex("""^\s*\[([\w.\-]+)]\s*(?:#.*)?$""")
     private val entry = Regex("""^\s*([\w.\-]+)\s*=\s*(.+?)\s*(?:#.*)?$""")
-    private val quoted = Regex("""^"([^"]*)"$""")
-    private fun field(name: String) = Regex("""(?:^|[{,\s])${Regex.escape(name)}\s*=\s*"([^"]*)"""")
+    private val quoted = Regex("""^["']([^"']*)["']$""")
+    private fun field(name: String) = Regex("""(?:^|[{,\s])${Regex.escape(name)}\s*=\s*["']([^"']*)["']""")
 
     private class Line(val start: Int, val text: String)
     private class Value(val text: String, val range: TextRange)
@@ -191,7 +201,7 @@ internal object GradleCatalog {
 
         val result = mutableListOf<Declaration>()
         fun add(name: String, lookup: Lookup, line: Line, ecosystem: Ecosystem? = Ecosystem.MAVEN) {
-            val reference = value(line, field("version.ref")) ?: value(line, Regex("""version\s*=\s*\{\s*ref\s*=\s*"([^"]*)""""))
+            val reference = value(line, field("version.ref")) ?: value(line, Regex("""version\s*=\s*\{\s*ref\s*=\s*["']([^"']*)["']"""))
             if (reference != null) {
                 val target = versions[reference.text] ?: return
                 if (GradleProvider.literal(target.text))

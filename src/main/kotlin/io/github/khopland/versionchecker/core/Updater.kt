@@ -10,6 +10,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.intellij.psi.PsiDocumentManager
@@ -131,10 +132,12 @@ class Updater(private val project: Project, private val scope: CoroutineScope) {
         private class Found(val file: VirtualFile, val declarations: List<Declaration>, val related: List<Declaration>, val suppressed: Set<Declaration>,
                             val vulnerable: Set<Declaration>, val application: ApplicationHint?)
 
+        /** Without the files in test sources and resources, which are data for a test: an update of the project should not change them. */
         suspend fun buildFiles(project: Project): List<VirtualFile> = smartReadAction(project) {
             val scope = GlobalSearchScope.projectScope(project)
+            val index = ProjectFileIndex.getInstance(project)
             DeclarationProvider.EP.extensionList.flatMap { it.buildFiles(project, scope) }
-                .filter { "/node_modules/" !in it.path }
+                .filter { "/node_modules/" !in it.path && !index.isInTestSourceContent(it) }
                 .distinct()
         }
     }

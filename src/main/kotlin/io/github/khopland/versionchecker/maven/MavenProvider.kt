@@ -28,7 +28,10 @@ import org.jetbrains.idea.maven.project.MavenProjectsManager
 import org.jetbrains.idea.maven.project.MavenSettingsCache
 import java.nio.file.Files
 
-/** Dependencies, dependency management, BOMs, plugins, extensions and the parent in `pom.xml`. */
+/**
+ * Dependencies, dependency management, BOMs, plugins with their own dependencies and annotation processors, report
+ * plugins, extensions and the parent in `pom.xml`.
+ */
 class MavenProvider : DeclarationProvider {
     private class Cached(val stamp: Stamp, val declarations: List<Declaration>)
 
@@ -159,8 +162,15 @@ class MavenProvider : DeclarationProvider {
             MavenPoms.children(section, "dependencies", "dependency").forEach { add(it, { dependencyRepos }) }
             MavenPoms.children(section, "dependencyManagement", "dependencies", "dependency").forEach { add(it, { dependencyRepos }) }
             for (plugins in listOf(arrayOf("build", "plugins", "plugin"), arrayOf("build", "pluginManagement", "plugins", "plugin"))) {
-                MavenPoms.children(section, *plugins).forEach { add(it, { pluginRepos }, "org.apache.maven.plugins") }
+                MavenPoms.children(section, *plugins).forEach { plugin ->
+                    add(plugin, { pluginRepos }, "org.apache.maven.plugins")
+                    MavenPoms.children(plugin, "dependencies", "dependency").forEach { add(it, { pluginRepos }) }
+                    // The compiler plugin gets annotation processors from the repositories for dependencies.
+                    for (owner in listOf(plugin) + MavenPoms.children(plugin, "executions", "execution"))
+                        MavenPoms.child(owner, "configuration", "annotationProcessorPaths")?.subTags.orEmpty().forEach { add(it, { dependencyRepos }) }
+                }
             }
+            MavenPoms.children(section, "reporting", "plugins", "plugin").forEach { add(it, { pluginRepos }, "org.apache.maven.plugins") }
             MavenPoms.children(section, "build", "extensions", "extension").forEach { add(it, { pluginRepos }) }
         }
         MavenPoms.child(root, "parent")?.let { parent ->

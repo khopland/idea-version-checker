@@ -1,5 +1,6 @@
 package io.github.khopland.versionchecker
 
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
@@ -22,7 +23,7 @@ class ProjectSummaryActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         val application = ApplicationManager.getApplication()
         if (application.isUnitTestMode || application.isHeadlessEnvironment) return
-        if (!VersionCheckerSettings.getInstance().summaryOnOpen) return
+        if (!VersionCheckerSettings.getInstance().summaryOnOpen || !TrustedProjects.isProjectTrusted(project)) return
         // Leave the first seconds after opening to indexing and the build tool import.
         delay(STARTUP_DELAY)
         val report = DependencyReport.getInstance(project)

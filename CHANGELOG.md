@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+### Security
+
+- Nothing is checked in a project you have not trusted. Before, opening somebody else's project in safe mode sent requests to the servers its build files name, which could carry your credentials and environment variables, for example through `registry=https://…/${TOKEN}` in `.npmrc`. The checks start when you trust the project.
+- A redirect to another host no longer gets credentials from custom headers, such as GitLab's `Private-Token`.
+- OSV.dev: every page of an answer is read. Before, a project with very many advisories could miss some without a warning.
+- OSV.dev: a package on the list of malicious packages shows as critical. Before, it had an unknown severity and came last.
+
+### Added
+
+- GitHub Actions pinned to a commit: `owner/repo@<commit> # v4.1.2` is checked at the version in the comment, and an update writes the new commit and version together.
+- Gradle: `group: 'g', name: 'a', version: 'v'`, versions followed by a classifier or `@aar`, `$rootProject.x` and `$rootProject.ext.x` variables, and single-quoted strings in `libs.versions.toml`.
+- Maven: the dependencies and annotation processors of a plugin, and report plugins. A processor that shares a property with its library, as with MapStruct, takes part in the agreement on the version.
+- npm aliases, such as `"react-17": "npm:react@^17.0.2"`.
+- **Open Release Notes** in the context menu of the **Dependency Updates** tool window.
+
+### Changed
+
+- npm: a version above the package's `latest` tag is not offered, unless the project already uses one above it, and neither is a deprecated version, unless the whole package is deprecated.
+- **Update All Files**, the **Dependency Updates** tool window and the summary leave out build files in test sources and test resources. The editor still checks them.
+- The minimum release age no longer hides every GitHub Actions and SDKMAN! update. Their lists do not say when a version was published, as for Docker images.
+
+### Fixed
+
+- A server that stopped in the middle of an answer left a check waiting forever. It now fails after two minutes.
+- A dropped connection, or a server that is busy for a moment (HTTP 429, 502, 503 or 504), is asked once more before the version shows as not checked.
+
 ## [2.6.0]
 
 ### Added

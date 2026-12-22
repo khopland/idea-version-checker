@@ -25,6 +25,9 @@ import kotlinx.coroutines.coroutineScope
 class OsvSource(private val http: () -> Http = Http::getInstance, private val api: String = "https://api.osv.dev/v1") : VulnerabilitySource {
     internal data class Ref(val id: String, val modified: String?)
 
+    /** The advisories in one answer for one package, and the token of the [next] page when there is one. */
+    internal data class Page(val refs: List<Ref>, val next: String? = null)
+
     override suspend fun check(packages: List<Pkg>): Map<Pkg, List<Advisory>> = coroutineScope {
         val refs = packages.distinct().chunked(BATCH).map { async { query(it) } }.awaitAll().flatMap { it.entries }.associate { it.toPair() }
         val documents = refs.values.flatten().distinct().associateWith { async { advisory(it) } }
@@ -33,29 +36,45 @@ class OsvSource(private val http: () -> Http = Http::getInstance, private val ap
             ids.map { ref ->
                 documents.getValue(ref).await()?.let { document ->
                     runCatching { parse(document, pkg) }.onFailure { LOG.info("Could not parse ${ref.id}", it) }.getOrNull()
-                } ?: Advisory(ref.id, emptyList(), null, null, emptyList(), unread = true)
+                } ?: Advisory(ref.id, emptyList(), "CRITICAL".takeIf { malicious(ref.id) }, null, emptyList(), unread = true)
             }
         }
     }
 
+    /**
+     * The advisories of each package. OSV answers in pages when a batch has more than about 3000 advisories, which a large
+     * lockfile can, and only the packages with a token have more, so those are asked for again.
+     */
     private suspend fun query(packages: List<Pkg>): Map<Pkg, List<Ref>> {
-        val queries = JsonArray().apply {
-            packages.forEach { pkg ->
-                add(JsonObject().apply {
-                    add("package", JsonObject().apply {
-                        addProperty("ecosystem", ecosystem(pkg.ecosystem))
-                        addProperty("name", pkg.name)
-                    })
-                    addProperty("version", pkg.version)
-                })
+        val found = packages.associateWith { mutableListOf<Ref>() }
+        var pending = packages.map { it to null as String? }
+        var pages = 0
+        while (pending.isNotEmpty()) {
+            // A partial answer would look like a clean one.
+            if (pages++ == MAX_PAGES) throw HttpFailure("osv.dev returned more than $MAX_PAGES pages")
+            val response = http().post("$api/querybatch", JsonObject().apply { add("queries", queries(pending)) }.toString())
+            if (!response.ok) throw HttpFailure("osv.dev returned HTTP ${response.status}")
+            val results = parseBatch(response.text())
+            if (results.size != pending.size) throw HttpFailure("osv.dev returned ${results.size} results for ${pending.size} packages")
+            pending = pending.zip(results).mapNotNull { (query, page) ->
+                found.getValue(query.first) += page.refs
+                page.next?.let { query.first to it }
             }
         }
-        val response = http().post("$api/querybatch", JsonObject().apply { add("queries", queries) }.toString())
-        if (!response.ok) throw HttpFailure("osv.dev returned HTTP ${response.status}")
-        // A version query has a few advisories, so the `next_page_token` for more than a thousand is not read.
-        val results = parseBatch(response.text())
-        if (results.size != packages.size) throw HttpFailure("osv.dev returned ${results.size} results for ${packages.size} packages")
-        return packages.zip(results).toMap()
+        return found
+    }
+
+    private fun queries(packages: List<Pair<Pkg, String?>>) = JsonArray().apply {
+        packages.forEach { (pkg, token) ->
+            add(JsonObject().apply {
+                add("package", JsonObject().apply {
+                    addProperty("ecosystem", ecosystem(pkg.ecosystem))
+                    addProperty("name", pkg.name)
+                })
+                addProperty("version", pkg.version)
+                token?.let { addProperty("page_token", it) }
+            })
+        }
     }
 
     private suspend fun advisory(ref: Ref): JsonObject? = try {
@@ -75,6 +94,10 @@ class OsvSource(private val http: () -> Http = Http::getInstance, private val ap
 
         /** The most queries OSV accepts in one batch. */
         const val BATCH = 1000
+        private const val MAX_PAGES = 20
+
+        /** An entry of the OpenSSF malicious packages list: the package itself is the attack. */
+        private fun malicious(id: String) = id.startsWith("MAL-")
 
         fun ecosystem(ecosystem: Ecosystem) = when (ecosystem) {
             Ecosystem.MAVEN -> "Maven"
@@ -82,11 +105,11 @@ class OsvSource(private val http: () -> Http = Http::getInstance, private val ap
         }
 
         /** The advisory IDs for each query, in query order. */
-        internal fun parseBatch(text: String): List<List<Ref>> =
+        internal fun parseBatch(text: String): List<Page> =
             JsonParser.parseString(text).asJsonObject.getAsJsonArray("results")?.map { result ->
-                (result as? JsonObject)?.array("vulns").orEmpty().mapNotNull { vuln ->
+                Page((result as? JsonObject)?.array("vulns").orEmpty().mapNotNull { vuln ->
                     (vuln as? JsonObject)?.let { it.string("id")?.let { id -> Ref(id, it.string("modified")) } }
-                }
+                }, (result as? JsonObject)?.string("next_page_token")?.ifEmpty { null })
             }.orEmpty()
 
         /** One advisory, with the ranges and fixes for [pkg] only. */
@@ -100,10 +123,13 @@ class OsvSource(private val http: () -> Http = Http::getInstance, private val ap
                 // The newest CVSS version that scores, so a 4.0 vector wins over a 3.1 one in the same advisory.
                 ?: document.array("severity").mapNotNull { it.asJsonObject.string("score") }.sortedByDescending { it.substringBefore('/') }
                     .firstNotNullOfOrNull(Cvss::score)?.let(Cvss::rating)
+            val id = document.string("id")!!
+            val aliases = document.array("aliases").map { it.asString }
             return Advisory(
-                id = document.string("id")!!,
-                aliases = document.array("aliases").map { it.asString },
-                severity = severity?.uppercase(),
+                id = id,
+                aliases = aliases,
+                // The list of malicious packages gives no severity, and nothing is worse.
+                severity = if ((aliases + id).any(::malicious)) "CRITICAL" else severity?.uppercase(),
                 summary = document.string("summary")?.trim()?.ifEmpty { null },
                 fixed = ranges.mapNotNull { it.fixed }.distinct(),
                 ranges = ranges,

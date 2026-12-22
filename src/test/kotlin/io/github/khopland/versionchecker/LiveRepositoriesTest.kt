@@ -44,6 +44,7 @@ class LiveRepositoriesTest : BasePlatformTestCase() {
 
         val react = NpmLookup("react", Npmrc(emptyMap()).registry("react")).fetch()
         assertTrue("18.2.0" in react.versions)
+        assertNotNull("The registry says which version is the latest", react.latest)
         assertEquals(java.time.Instant.parse("2022-06-14T00:00:00Z").toEpochMilli().toDouble(), react.publishedAt("18.2.0")!!.toDouble(), 86_400_000.0)
         val scoped = NpmLookup("@types/node", Npmrc(emptyMap()).registry("@types/node")).fetch()
         assertTrue("20.0.0" in scoped.versions)
@@ -60,6 +61,8 @@ class LiveRepositoriesTest : BasePlatformTestCase() {
         assertTrue(java.versions.toString(), java.versions.any { it.endsWith("-tem") })
         val checkout = io.github.khopland.versionchecker.actions.GitHubTags("actions", "checkout", "v3").fetch()
         assertTrue(checkout.versions.toString(), "v4" in checkout.versions && "v4.1.0" !in checkout.versions)
+        // The commit that the documentation of actions/checkout pins for v4.1.1. A release tag does not move.
+        assertEquals("b4ffde65f46336ab88eb53be808477a3936bae11", io.github.khopland.versionchecker.actions.GitHubTags.commit("actions", "checkout", "v4.1.1"))
         // Docker Hub and ghcr.io give an anonymous token; mcr.microsoft.com needs none.
         val image = { reference: String -> io.github.khopland.versionchecker.docker.RegistryTags(io.github.khopland.versionchecker.docker.Image.parse(reference)!!) }
         val nodeImage = image("node:20-alpine").fetch()

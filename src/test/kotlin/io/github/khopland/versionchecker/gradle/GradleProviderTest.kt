@@ -36,6 +36,50 @@ class GradleProviderTest {
     }
 
     @Test
+    fun mapsClassifiersAndQualifiedVariables() {
+        val text = """
+            ext.nettyVersion = '4.1.100.Final'
+            dependencies {
+                implementation group: 'org.apache.commons', name: 'commons-lang3', version: '3.12.0'
+                implementation(group = "com.google.guava", name = "guava", version = "33.0.0-jre")
+                implementation group: 'io.netty', name: 'netty-all', version: nettyVersion
+                implementation group: 'io.netty', name: 'netty-buffer', version: "${'$'}nettyVersion"
+                implementation group: 'org.example', name: 'managed'
+                implementation 'io.netty:netty-transport:4.1.100.Final:linux-x86_64'
+                implementation 'com.example:widget:1.0@aar'
+                implementation "io.netty:netty-codec:${'$'}rootProject.ext.nettyVersion"
+                implementation "io.netty:netty-handler:${'$'}rootProject.nettyVersion:tests"
+                exclude group: 'org.example', module: 'other'
+            }
+        """.trimIndent()
+        val declarations = GradleScripts.collect(text, file)
+        assertEquals(listOf("org.apache.commons:commons-lang3 3.12.0", "com.google.guava:guava 33.0.0-jre", "io.netty:netty-all 4.1.100.Final",
+            "io.netty:netty-buffer 4.1.100.Final", "io.netty:netty-transport 4.1.100.Final", "com.example:widget 1.0",
+            "io.netty:netty-codec 4.1.100.Final", "io.netty:netty-handler 4.1.100.Final"), declarations.map { "${it.name} ${it.current}" })
+        assertEquals("nettyVersion", declarations[2].range.substring(text))
+        assertEquals("4.1.100.Final", declarations[4].range.substring(text))
+        assertEquals("1.0", declarations[5].range.substring(text))
+        // The variable is written once, for all its users.
+        assertEquals(1, listOf(2, 3, 6, 7).map { declarations[it].edit!!.key }.distinct().size)
+    }
+
+    @Test
+    fun catalogWithLiteralStrings() {
+        val text = """
+            [versions]
+            junit = '5.10.0'
+            [libraries]
+            junit-api = { module = 'org.junit.jupiter:junit-jupiter-api', version.ref = 'junit' }
+            guava = 'com.google.guava:guava:33.0.0-jre'
+            [plugins]
+            detekt = { id = 'io.gitlab.arturbosch.detekt', version = '1.23.0' }
+        """.trimIndent()
+        assertEquals(listOf("5.10.0", "33.0.0-jre", "1.23.0"),
+            GradleCatalog.collect(text, LightVirtualFile("libs.versions.toml")).map { it.edit!!.range.substring(text) })
+        assertEquals(listOf("junit-api", "guava", "detekt"), CatalogEntries.unused(text, emptyList<String>()).map { it.alias })
+    }
+
+    @Test
     fun catalog() {
         val text = """
             [versions]

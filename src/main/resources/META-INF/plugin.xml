@@ -11,12 +11,12 @@
           <li><b>npm:</b> dependencies, overrides, resolutions, catalogs and <code>packageManager</code> in <code>package.json</code> and <code>pnpm-workspace.yaml</code>, for npm, pnpm, Yarn and Bun projects, packages listed twice and unused pnpm catalog entries. An update says when it conflicts with a peer dependency or the project's Node.js version.</li>
           <li><b>Gradle:</b> libraries and plugins in build scripts, <code>gradle.properties</code> and <code>libs.versions.toml</code>, from the repositories the build declares, and unused catalog entries.</li>
           <li>The Maven and Gradle wrappers, <code>.nvmrc</code>, <code>.node-version</code>, <code>.sdkmanrc</code> and <code>.tool-versions</code>.</li>
-          <li>GitHub Actions in workflows and <code>action.yml</code>.</li>
+          <li>GitHub Actions in workflows and <code>action.yml</code>, also when pinned to a commit with the version in a comment.</li>
           <li>Docker images in Dockerfiles and Compose files.</li>
         </ul>
         <p>Use <b>Alt+Enter</b> on a version to update it or open its release notes, or <b>Tools | Versions</b> to update a file or the whole project in one undoable edit.
         The <b>Dependency Updates</b> tool window lists every outdated version in the project, with its patch, minor and major update.
-        A minimum release age hides new Maven and Gradle releases, for example to match a Nexus quarantine.
+        A minimum release age hides new Maven, Gradle and npm releases, for example to match a Nexus quarantine.
         A suppress comment keeps a version on purpose.</p>
         <p>Optionally, known vulnerabilities of declared Maven, Gradle and npm dependencies from OSV.dev, with a fix to the nearest safe version,
         and of the packages they bring in, in Maven, npm, pnpm, Yarn and Bun projects. The tool window lists the vulnerable versions first and updates them to safe versions.
@@ -73,6 +73,10 @@
                     factoryClass="io.github.khopland.versionchecker.DependencyUpdatesToolWindowFactory" doNotActivateOnStart="true"/>
         <errorHandler implementation="com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter"/>
     </extensions>
+
+    <applicationListeners>
+        <listener class="io.github.khopland.versionchecker.TrustListener" topic="com.intellij.ide.trustedProjects.TrustedProjectsListener"/>
+    </applicationListeners>
 
     <extensions defaultExtensionNs="io.github.khopland.version-checker">
         <declarationProvider implementation="io.github.khopland.versionchecker.gradle.GradleProvider"/>

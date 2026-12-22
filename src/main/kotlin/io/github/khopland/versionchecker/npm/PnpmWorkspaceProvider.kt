@@ -31,8 +31,9 @@ class PnpmWorkspaceProvider : DeclarationProvider {
         val name = if (entry.section == "overrides") NpmPackages.target(entry.key) else entry.key
         name ?: return null
         val spec = NpmSpec.parse(entry.value) ?: return null
-        val label = if (entry.section == "overrides") "$name (override)" else name
-        return Declaration(label, entry.range, spec.version, NpmLookup(name, registries().registry(name)), Edit(file, entry.range, entry.value) { spec.prefix + it },
+        val pkg = spec.alias ?: name
+        val label = if (entry.section == "overrides") "$name (override)" else pkg
+        return Declaration(label, entry.range, spec.version, NpmLookup(pkg, registries().registry(pkg)), Edit(file, entry.range, entry.value, format = spec::with),
             ecosystem = Ecosystem.NPM.takeUnless { entry.section == "overrides" })
     }
 }
