@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.7.0]
+
 ### Security
 
 - Nothing is checked in a project you have not trusted. Before, opening somebody else's project in safe mode sent requests to the servers its build files name, which could carry your credentials and environment variables, for example through `registry=https://…/${TOKEN}` in `.npmrc`. The checks start when you trust the project.
