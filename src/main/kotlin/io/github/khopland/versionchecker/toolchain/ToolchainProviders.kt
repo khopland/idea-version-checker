@@ -117,9 +117,10 @@ class SdkmanLookup(private val candidate: String, private val platform: String =
 
     override suspend fun fetch(): Releases {
         val response = http().get("https://api.sdkman.io/2/candidates/$candidate/$platform/versions/all")
-        if (response.status == 400 || response.status == 404) return Releases(emptyList())
+        if (response.status == 400 || response.status == 404) return Releases(emptyList(), ignoresMinimumAge = true)
         if (!response.ok) throw HttpFailure("api.sdkman.io returned HTTP ${response.status}")
-        return Releases(response.text().split(',').map { it.trim() }.filter { it.isNotEmpty() })
+        // The list has no times, so the minimum release age cannot apply.
+        return Releases(response.text().split(',').map { it.trim() }.filter { it.isNotEmpty() }, ignoresMinimumAge = true)
     }
 
     companion object {

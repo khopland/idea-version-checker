@@ -74,14 +74,46 @@ class ToolchainsTest : BasePlatformTestCase() {
         assertFalse(provider.accepts(myFixture.addFileToProject("config/ci.yml", text)))
     }
 
+    fun testPinnedGitHubActionsUpdateTheCommitWithTheVersion() = runBlocking {
+        fun sha(c: Char) = c.toString().repeat(40)
+        val text = """
+            steps:
+              - uses: some/action@${sha('a')} # v1.2.0
+              - uses: "some/action@${sha('a')}"   # tag=v1.2.0 keep this
+              - uses: some/action@${sha('a')} # ratchet:some/action@v1
+              - uses: some/action@${sha('a')} # the fix for 1.2
+              - uses: some/action@${sha('a')}
+        """.trimIndent()
+        myFixture.addFileToProject(".github/workflows/pinned.yml", text)
+        val declarations = GitHubActionsProvider().collect(myFixture.configureFromTempProjectFile(".github/workflows/pinned.yml"))
+        assertEquals(listOf("v1.2.0", "v1.2.0", "v1"), declarations.map { it.current })
+        assertEquals("some/action", declarations[0].name)
+        val edit = declarations[0].edit!!
+        assertEquals("${sha('a')} # v1.2.0", edit.range.substring(text))
+        assertEquals("Nothing changes while the commit is not known", edit.expected, edit.format("v2.0.0"))
+
+        val tags = "001e# service=git-upload-pack\n0000" + listOf(sha('a') to "v1.2.0", sha('b') to "v2.0.0", sha('c') to "v2.0.0^{}", sha('d') to "v2")
+            .joinToString("") { (sha, tag) -> "003d$sha refs/tags/$tag\n" }
+        FakeRepository().use { repository ->
+            repository.routes["/some/action.git/info/refs"] = FakeRepository.Response(200, tags)
+            val releases = GitHubTags("some", "action", "v1.2.0", repository.url) { repository.http }.fetch()
+            assertEquals(Targets(null, null, "v2.0.0"), VersionService.outcome("v1.2.0", releases, 0).targets)
+        }
+        // An annotated tag is an object of its own: the commit is what it points to.
+        assertEquals("${sha('c')} # v2.0.0", edit.format("v2.0.0"))
+        assertEquals("${sha('c')}\"   # tag=v2.0.0", declarations[1].edit!!.format("v2.0.0"))
+        assertEquals("${sha('d')} # ratchet:some/action@v2", declarations[2].edit!!.format("v2"))
+    }
+
     fun testGitHubTagsKeepTheirShape() = runBlocking {
         val advertisement = "001e# service=git-upload-pack\n0000" + listOf("v3", "v4", "v4.0.0", "v4.1.2", "v5", "v5^{}", "5.0.0", "v6-beta", "nightly")
-            .joinToString("") { "003fabc refs/tags/$it\n" }
-        assertEquals(listOf("v3", "v4", "v4.0.0", "v4.1.2", "v5", "5.0.0", "v6-beta", "nightly"), GitHubTags.tags(advertisement))
+            .joinToString("") { "003f${"ab".repeat(20)} refs/tags/$it\n" }
+        val tags = GitHubTags.commits(advertisement).keys
+        assertEquals(listOf("v3", "v4", "v4.0.0", "v4.1.2", "v5", "5.0.0", "v6-beta", "nightly"), tags.toList())
         assertEquals("github-tags:actions/checkout:v1", GitHubTags("actions", "checkout", "v4").key)
         assertEquals("github-tags:actions/checkout:v3", GitHubTags("actions", "checkout", "v4.1.2").key)
-        assertEquals(listOf("v3", "v4", "v5"), GitHubTags.shaped(GitHubTags.tags(advertisement), "v4"))
-        assertEquals(listOf("v4.0.0", "v4.1.2"), GitHubTags.shaped(GitHubTags.tags(advertisement), "v4.1.0"))
+        assertEquals(listOf("v3", "v4", "v5"), GitHubTags.shaped(tags, "v4"))
+        assertEquals(listOf("v4.0.0", "v4.1.2"), GitHubTags.shaped(tags, "v4.1.0"))
     }
 
     fun testReleaseNotes() = runBlocking {

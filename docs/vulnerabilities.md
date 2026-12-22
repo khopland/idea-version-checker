@@ -10,13 +10,14 @@ It is off by default. Turn on **Check for known vulnerabilities** in **Settings 
 
 The check sends the names and versions of the declared Maven, Gradle and npm dependencies to `api.osv.dev`: those in open build files, and in other build files that share a version with them, such as a parent POM property. The **Dependency Updates** tool window sends those of every build file in the project.
 In Maven, npm, pnpm, Yarn and Bun projects it also sends the packages they bring in, as resolved by the last Maven import or the lockfile, which can include internal packages from private repositories. Modules of the Maven project are not sent.
-Credentials, file names and repository URLs are not sent. A project set up for [Nexus IQ](#nexus-iq) sends them to its Nexus IQ server instead, and nothing to osv.dev. Nothing is sent while the setting is off.
+Credentials, file names and repository URLs are not sent. A project set up for [Nexus IQ](#nexus-iq) sends them to its Nexus IQ server instead, and nothing to osv.dev. Nothing is sent while the setting is off, or from a project you have not trusted.
 
 ## Declared dependencies
 
 - An npm dependency in `dependencies`, `devDependencies` or `optionalDependencies` is checked at the version the lockfile installs, so `^1.2.3` with 1.4.0 installed is checked as 1.4.0. Without a lockfile, or when the lockfile is older than the declared version, the declared version is checked, which for `^1.2.3` is 1.2.3. Catalog entries are checked at the declared version.
 - Several advisories show as one warning with their IDs and the highest severity. The ID is the CVE when there is one, otherwise the GitHub (`GHSA-…`) or OSV ID.
 - The severity is GitHub's rating, or else computed from the advisory's CVSS 4.0 or 3.x vector, the newest one first.
+- A package on the [list of malicious packages](https://github.com/ossf/malicious-packages) is critical.
 - Critical and high severity show as errors, unless you set another level for the inspection. The error also offers the patch, minor and major updates, because it hides the outdated warning, its deprecation note and a moved-dependency notice on the same version.
 - **Alt+Enter** offers **Update to … (fixes N vulnerabilities)**: the lowest stable version above the checked one, with the same variant, that no reported advisory affects. Like the other fixes, it changes a shared Maven property or catalog `version.ref`, and only to a version that every user of it has and that fixes all of them. The patch, minor and major fixes say `still vulnerable` when the new version is affected too.
 - `<!--suppress VulnerableDependency -->`, `//noinspection VulnerableDependency` or `#noinspection VulnerableDependency` keeps a version, as for outdated versions.

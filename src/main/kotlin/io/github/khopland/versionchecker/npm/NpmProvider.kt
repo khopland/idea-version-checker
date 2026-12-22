@@ -66,11 +66,15 @@ class NpmProvider : DeclarationProvider {
         // conflicts with the other dependencies and with Node.js.
         fun add(name: String, literal: JsonStringLiteral, label: String = name, ecosystem: Ecosystem? = Ecosystem.NPM, locked: Boolean = false) {
             val spec = NpmSpec.parse(literal.value) ?: return
+            // `"x": "npm:other@^1.0.0"` installs other in the folder x, so other is the package to check.
+            val pkg = spec.alias ?: name
             val raw = literal.value
             val range = TextRange.from(literal.textRange.startOffset + 1, raw.length).takeIf { literal.text.length == raw.length + 2 } ?: return
-            val installed = if (locked) lockfile?.let { (lock, workspace) -> lock.direct(workspace, name, raw) }?.takeIf { it.name == name }?.version else null
-            result += Declaration(label, range, spec.version, NpmLookup(name, registries.registry(name)), Edit(vfile, range, raw) { spec.prefix + it },
-                ecosystem = ecosystem, installed = installed, install = if (locked) install else null, floats = spec.floats)
+            val installed = if (locked) lockfile?.let { (lock, workspace) -> lock.direct(workspace, name, raw) }?.takeIf { it.name == pkg }?.version else null
+            result += Declaration(if (spec.alias != null && label == name) pkg else label, range, spec.version, NpmLookup(pkg, registries.registry(pkg)),
+                Edit(vfile, range, raw, format = spec::with), ecosystem = ecosystem, installed = installed,
+                // Other packages find a peer by its folder, which an alias does not have.
+                install = if (locked && spec.alias == null) install else null, floats = spec.floats)
         }
         fun section(value: JsonValue?) = (value as? JsonObject)?.propertyList.orEmpty()
         fun dependencies(value: JsonValue?, locked: Boolean = false) =
@@ -287,8 +291,14 @@ internal object NpmPackages {
     }
 }
 
-/** A version selector the plugin can update: exact, `^` or `~`, with a full `major.minor.patch` version. */
-internal data class NpmSpec(val prefix: String, val version: String) {
+/**
+ * A version selector the plugin can update: exact, `^` or `~`, with a full `major.minor.patch` version. [alias] is the
+ * package that `npm:other@^1.0.0` installs under another name.
+ */
+internal data class NpmSpec(val prefix: String, val version: String, val alias: String? = null) {
+    /** The selector with [version] instead. */
+    fun with(version: String) = (alias?.let { "npm:$it@" } ?: "") + prefix + version
+
     /** The updates the selector takes by itself. A caret stops at the first number that is not zero. */
     val floats: UpdateKind? get() {
         val (major, minor) = version.split('.')
@@ -300,9 +310,8 @@ internal data class NpmSpec(val prefix: String, val version: String) {
     }
 
     companion object {
-        private val pattern = Regex("""^(\^|~|=|v)?(\d+\.\d+\.\d+)$""")
+        private val pattern = Regex("""^(?:npm:((?:@[^/@\s]+/)?[^/@\s]+)@)?(\^|~|=|v)?(\d+\.\d+\.\d+)$""")
 
-        fun parse(text: String): NpmSpec? = pattern.matchEntire(text.trim())?.let { NpmSpec(it.groupValues[1], it.groupValues[2]) }
-            ?.takeIf { text == text.trim() }
+        fun parse(text: String): NpmSpec? = pattern.matchEntire(text)?.let { NpmSpec(it.groupValues[2], it.groupValues[3], it.groupValues[1].ifEmpty { null }) }
     }
 }

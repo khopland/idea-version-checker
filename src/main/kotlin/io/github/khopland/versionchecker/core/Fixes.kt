@@ -67,17 +67,20 @@ class OpenReleaseNotesFix(private val name: String, private val lookup: Lookup, 
     override fun startInWriteAction() = false
     override fun generatePreview(project: Project, editor: Editor, file: PsiFile) = IntentionPreviewInfo.EMPTY
 
-    override fun invoke(project: Project, editor: Editor?, file: PsiFile?) {
-        val url = runWithModalProgressBlocking(project, "Finding release notes for $name") { runCatching { lookup.releaseNotes(version) }.getOrNull() }
-        if (url != null) BrowserUtil.browse(url)
-        else NotificationGroupManager.getInstance().getNotificationGroup("Version Checker")
-            .createNotification("No release notes found for $name $version", NotificationType.INFORMATION).notify(project)
-    }
+    override fun invoke(project: Project, editor: Editor?, file: PsiFile?) = ReleaseNotes.open(project, name, lookup, version)
 }
 
 /** Release notes on GitHub, from a repository or project URL in any of the usual spellings, or null for other hosts. */
 object ReleaseNotes {
     private val github = Regex("""^(?:git\+|scm:git:)?(?:https?://|git://|ssh://git@|git@)(?:www\.)?github\.com[/:]([\w.\-]+)/([\w.\-]+?)(?:\.git)?(?:[/#?].*)?$""")
+
+    /** Looks up the page for [version] and opens it in the browser. Call on the EDT. */
+    fun open(project: Project, name: String, lookup: Lookup, version: String) {
+        val url = runWithModalProgressBlocking(project, "Finding release notes for $name") { runCatching { lookup.releaseNotes(version) }.getOrNull() }
+        if (url != null) BrowserUtil.browse(url)
+        else NotificationGroupManager.getInstance().getNotificationGroup("Version Checker")
+            .createNotification("No release notes found for $name $version", NotificationType.INFORMATION).notify(project)
+    }
 
     fun github(url: String): String? = github.matchEntire(url.trim())?.let { "https://github.com/${it.groupValues[1]}/${it.groupValues[2]}/releases" }
 

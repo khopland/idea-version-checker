@@ -12,7 +12,9 @@ class NpmTest : BasePlatformTestCase() {
         assertEquals(NpmSpec("^", "1.2.3"), NpmSpec.parse("^1.2.3"))
         assertEquals(NpmSpec("~", "1.2.3"), NpmSpec.parse("~1.2.3"))
         assertEquals(NpmSpec("", "1.2.3"), NpmSpec.parse("1.2.3"))
-        listOf("^1.2", "1.x", "*", ">=1.0.0", "^1.0.0 || ^2.0.0", "latest", "workspace:*", "npm:other@1.0.0", "file:../x", "1.0.0-beta.1", " 1.0.0")
+        assertEquals(NpmSpec("^", "1.2.3", "@scope/other"), NpmSpec.parse("npm:@scope/other@^1.2.3"))
+        assertEquals("npm:@scope/other@^2.0.0", NpmSpec.parse("npm:@scope/other@^1.2.3")!!.with("2.0.0"))
+        listOf("^1.2", "1.x", "*", ">=1.0.0", "^1.0.0 || ^2.0.0", "latest", "workspace:*", "npm:other", "npm:other@latest", "file:../x", "1.0.0-beta.1", " 1.0.0")
             .forEach { assertNull(it, NpmSpec.parse(it)) }
     }
 
@@ -43,8 +45,31 @@ class NpmTest : BasePlatformTestCase() {
         """.reader())
         assertEquals(setOf("1.0.1"), releases.deprecated.keys)
         assertEquals(listOf("1.0.0", "1.0.1", "1.1.0", "2.0.0"), releases.versions)
-        assertEquals(Targets("1.0.1", "1.1.0", "2.0.0"), VersionService.outcome("1.0.0", releases, null).targets)
+        assertEquals("A deprecated version is not offered", Targets(null, "1.1.0", "2.0.0"), VersionService.outcome("1.0.0", releases, null).targets)
         assertEquals("Security issue", VersionService.outcome("1.0.1", releases, null).deprecated)
+    }
+
+    fun testOffersNothingAboveTheLatestTag() = runBlocking {
+        fun releases(latest: String, deprecated: String = "") = NpmLookup.parse("""{"versions": {${listOf("1.0.0", "1.1.0", "2.0.0", "3.0.0", "3.1.0")
+            .joinToString { "\"$it\": {$deprecated}" }}}, "dist-tags": {"next": "3.1.0", "latest": "$latest"}}""".reader())
+        assertEquals(Targets(null, "1.1.0", "2.0.0"), VersionService.outcome("1.0.0", releases("2.0.0"), null).targets)
+        assertEquals("A project above the tag stays on its line", Targets(null, "3.1.0", "3.1.0"), VersionService.outcome("3.0.0", releases("2.0.0"), null).targets)
+        assertEquals("A prerelease tag says nothing about stable versions", Targets(null, "1.1.0", "3.1.0"),
+            VersionService.outcome("1.0.0", releases("4.0.0-rc.1"), null).targets)
+        assertEquals("A deprecated package still has newer versions", Targets(null, "1.1.0", "3.1.0"),
+            VersionService.outcome("1.0.0", releases("3.1.0", "\"deprecated\": \"Use other\""), null).targets)
+    }
+
+    fun testAliasChecksThePackageItInstalls() {
+        val file = myFixture.configureByText("package.json", """{"dependencies": {"react-17": "npm:react@^17.0.1"}, "overrides": {"qs": "npm:@corp/qs@6.0.0"}}""")
+        val (react, qs) = NpmProvider().collect(file)
+        assertEquals("react", react.name)
+        assertEquals("react", (react.lookup as NpmLookup).packageName)
+        assertEquals("react", react.pkg?.name)
+        assertEquals("npm:react@^17.0.2", react.edit!!.format("17.0.2"))
+        assertNull("Peers are found by the folder name", react.install)
+        assertEquals("qs (override)", qs.name)
+        assertEquals("@corp/qs", (qs.lookup as NpmLookup).packageName)
     }
 
     fun testMinimumReleaseAgeReadsTheFullDocumentOnceAndOnlyForAnUpdate() = runBlocking {

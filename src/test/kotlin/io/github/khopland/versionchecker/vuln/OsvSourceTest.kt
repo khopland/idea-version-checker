@@ -26,10 +26,10 @@ class OsvSourceTest {
     fun batchResultsAreInQueryOrder() {
         val results = OsvSource.parseBatch(resource("querybatch.json"))
         assertEquals(3, results.size)
-        assertEquals(8, results[0].size)
-        assertEquals(OsvSource.Ref("GHSA-35jh-r3h4-6jhm", "2026-10-17T02:55:38.085813Z"), results[1][1])
-        assertEquals(emptyList<OsvSource.Ref>(), results[2])
-        assertEquals(listOf(emptyList<OsvSource.Ref>(), listOf(OsvSource.Ref("A", null))),
+        assertEquals(8, results[0].refs.size)
+        assertEquals(OsvSource.Ref("GHSA-35jh-r3h4-6jhm", "2026-10-17T02:55:38.085813Z"), results[1].refs[1])
+        assertEquals(OsvSource.Page(emptyList()), results[2])
+        assertEquals(listOf(OsvSource.Page(emptyList()), OsvSource.Page(listOf(OsvSource.Ref("A", null)))),
             OsvSource.parseBatch("""{"results": [null, {"vulns": [{"modified": "x"}, {"id": "A"}]}]}"""))
     }
 
@@ -103,6 +103,33 @@ class OsvSourceTest {
         assertEquals("HIGH", severity(v3, v4.substringBefore("/SA:N")))
         // A 4.0 vector without impact wins too, so there is no severity.
         assertNull(severity(v3, "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"))
+    }
+
+    @Test
+    fun aMaliciousPackageIsCritical() {
+        val document = JsonParser.parseString("""{"id": "MAL-2026-1", "summary": "Malicious code in x (npm)",
+            "affected": [{"package": {"ecosystem": "npm", "name": "x"}, "versions": ["1.0.1"]}]}""").asJsonObject
+        val advisory = OsvSource.parse(document, Pkg(Ecosystem.NPM, "x", "1.0.1"))
+        assertEquals("CRITICAL", advisory.severity)
+        assertTrue(advisory.affects("1.0.1"))
+        assertFalse(advisory.affects("1.0.2"))
+    }
+
+    @Test
+    fun readsEveryPageOfABatch() = runBlocking {
+        FakeRepository().use { repository ->
+            repository.queued["/querybatch"] = ArrayDeque(listOf(
+                FakeRepository.Response(200, """{"results": [{"vulns": [{"id": "A"}]}, {"next_page_token": "t1"}, {}]}"""),
+                FakeRepository.Response(200, """{"results": [{"vulns": [{"id": "B"}], "next_page_token": "t2"}]}"""),
+                FakeRepository.Response(200, """{"results": [{"vulns": [{"id": "C"}]}]}""")))
+            val found = OsvSource({ repository.http }, repository.url).check(listOf(log4j, lodash, junit))
+            assertEquals(mapOf(log4j to listOf("A"), lodash to listOf("B", "C")), found.mapValues { (_, advisories) -> advisories.map { it.id } })
+            val queries = repository.bodies.filter { it.isNotEmpty() }.map { JsonParser.parseString(it).asJsonObject.getAsJsonArray("queries") }
+            // Only the package with more is asked for again, with its token.
+            assertEquals(listOf(3, 1, 1), queries.map { it.size() })
+            assertEquals(listOf("lodash t1", "lodash t2"), queries.drop(1).map { it[0].asJsonObject }
+                .map { it.getAsJsonObject("package").get("name").asString + " " + it.get("page_token").asString })
+        }
     }
 
     @Test

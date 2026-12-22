@@ -1,9 +1,11 @@
 package io.github.khopland.versionchecker
 
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.command.undo.UndoManager
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.khopland.versionchecker.core.Advisory
 import io.github.khopland.versionchecker.core.Change
@@ -142,6 +144,44 @@ class DependencyUpdatesTest : BasePlatformTestCase() {
         myFixture.addFileToProject("fake.xml", """<libs><lib name="current" version="2.0.0"/></libs>""")
         check()
         waitUntil({ panel.table.emptyText.text }) { panel.table.emptyText.text == "All dependencies are up to date" }
+    }
+
+    fun testNothingIsCheckedInAProjectTheUserDoesNotTrust() {
+        val file = myFixture.addFileToProject("fake.xml", """<libs><lib name="a" version="1.0.0"/></libs>""")
+        val panel = DependencyUpdatesPanel(project, testRootDisposable)
+        val service = VersionService.getInstance()
+        val fetch = service.fetch
+        var asked = 0
+        service.fetch = { asked++; fetch(it) }
+        try {
+            TrustedProjects.setProjectTrusted(project, false)
+            assertNull(DeclarationProvider.forFile(file))
+            assertEquals(0, check().checked)
+            waitUntil({ panel.table.emptyText.text }) { panel.table.emptyText.text == "Trust this project to check its versions" }
+            assertEquals(0, asked)
+
+            var changed = 0
+            project.messageBus.connect(testRootDisposable).subscribe(VersionsChangedListener.TOPIC, VersionsChangedListener { changed++ })
+            TrustedProjects.setProjectTrusted(project, true)
+            waitUntil { changed > 0 }
+            assertEquals(1, check().rows.size)
+        } finally {
+            TrustedProjects.setProjectTrusted(project, true)
+            service.fetch = fetch
+        }
+    }
+
+    fun testFilesInTestSourcesAreNotPartOfTheProject() {
+        myFixture.addFileToProject("fake.xml", """<libs><lib name="a" version="1.0.0"/></libs>""")
+        val fixture = myFixture.addFileToProject("resources/demo/fake.xml", """<libs><lib name="a" version="1.0.1"/></libs>""")
+        val root = fixture.virtualFile.parent.parent
+        PsiTestUtil.addSourceRoot(module, root, true)
+        try {
+            assertEquals(listOf("1.0.0"), check().rows.map { it.declaration.current })
+            assertNotNull("The file itself is still checked in the editor", DeclarationProvider.forFile(fixture))
+        } finally {
+            PsiTestUtil.removeSourceRoot(module, root)
+        }
     }
 
     fun testListsVulnerableVersionsFirstAndUpdatesThemToSafeVersions() {

@@ -110,9 +110,11 @@ internal class NpmLookup(val packageName: String, private val registry: NpmRegis
             val stable = LinkedHashSet<String>()
             val deprecated = HashMap<String, String>()
             val needs = HashMap<String, Needs>()
+            var latest: String? = null
             // Most versions of a package need the same, so they share one instance.
             val shared = hashMapOf<Pair<Map<String, String>, String?>, Needs>()
             reader.members { name ->
+                if (name == "dist-tags") return@members reader.members { tag -> if (tag == "latest") latest = reader.primitive() else reader.skipValue() }
                 if (name != "versions") return@members reader.skipValue()
                 reader.members { version ->
                     // Semver prerelease versions have a hyphen after the version core.
@@ -137,7 +139,7 @@ internal class NpmLookup(val packageName: String, private val registry: NpmRegis
                     if (peers.isEmpty() && engine == null) needs -= version else needs[version] = shared.getOrPut(peers to engine) { Needs(peers, engine) }
                 }
             }
-            Releases(stable.toList(), deprecated, publishedAt = publishedAt, needs = needs)
+            Releases(stable.toList(), deprecated, publishedAt = publishedAt, needs = needs, latest = latest)
         }
 
         /** Calls [each] with the name of every member of the object that comes next, to read its value. Anything but an object is skipped. */

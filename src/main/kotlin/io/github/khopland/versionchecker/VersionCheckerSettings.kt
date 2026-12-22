@@ -4,6 +4,7 @@ import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.*
 import com.intellij.openapi.options.BoundConfigurable
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.ui.dsl.builder.bindIntText
@@ -43,7 +44,7 @@ class VersionCheckerConfigurable : BoundConfigurable("Version Checker") {
         row("Minimum release age:") {
             intTextField(0..100_000).columns(6).bindIntText(state::minReleaseAgeHours)
             label("hours")
-        }.rowComment("Hide Maven, Gradle, wrapper and npm versions published less than this long ago, for example to match a Nexus quarantine, or to wait until a hijacked release has been found and removed. 0 shows the newest version.")
+        }.rowComment("Hide Maven, Gradle, wrapper, Node.js and npm versions published less than this long ago, for example to match a Nexus quarantine, or to wait until a hijacked release has been found and removed. 0 shows the newest version.")
         row { checkBox("Check for known vulnerabilities (sends dependency names and versions to osv.dev)").bindSelected(state::checkVulnerabilities) }
             .rowComment("Declared Maven, Gradle and npm dependencies, and in Maven, npm, pnpm, Yarn and Bun projects the packages they bring in, as the last Maven import or the lockfile resolved them. A project with a Nexus IQ server under <b>Nexus IQ</b> sends them there instead.")
         row { checkBox("Show a summary when a project opens").bindSelected(state::summaryOnOpen) }
@@ -63,7 +64,13 @@ fun refreshAll() {
     FileStamps.invalidate()
     ProjectManager.getInstance().openProjects.forEach {
         NexusIqSettings.getInstance(it).clear()
-        DaemonCodeAnalyzer.getInstance(it).restart("Version Checker settings changed")
-        it.messageBus.syncPublisher(VersionsChangedListener.TOPIC).versionsChanged()
+        checkAgain(it)
     }
+}
+
+/** Highlight the open build files of [project] again and check its Dependency Updates list again. */
+internal fun checkAgain(project: Project) {
+    if (project.isDisposed) return
+    DaemonCodeAnalyzer.getInstance(project).restart("Version Checker settings changed")
+    project.messageBus.syncPublisher(VersionsChangedListener.TOPIC).versionsChanged()
 }
